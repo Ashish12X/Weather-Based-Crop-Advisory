@@ -1,0 +1,46 @@
+import { AppError } from '../utils/errors.js';
+import { isProduction } from '../config/env.js';
+
+export const notFound = (req, _res, next) => {
+  next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404, 'NOT_FOUND'));
+};
+
+export const errorHandler = (err, _req, res, _next) => {
+  let statusCode = err.statusCode || 500;
+  let code = err.code || 'INTERNAL_ERROR';
+  let message = err.message || 'An unexpected server error occurred.';
+  let details = err.details || null;
+
+  if (err.name === 'CastError') {
+    statusCode = 400;
+    code = 'INVALID_ID';
+    message = `Invalid identifier format for field "${err.path}".`;
+  }
+
+  if (err.name === 'ValidationError') {
+    statusCode = 400;
+    code = 'VALIDATION_ERROR';
+    message = 'Request data validation failed.';
+    details = Object.values(err.errors).reduce((acc, item) => {
+      acc[item.path] = item.message;
+      return acc;
+    }, {});
+  }
+
+  if (err.code === 11000) {
+    statusCode = 409;
+    code = 'DUPLICATE_KEY';
+    const field = Object.keys(err.keyPattern || {})[0] || 'field';
+    message = `A record with that ${field} already exists.`;
+  }
+
+  const payload = {
+    success: false,
+    message,
+    code,
+    ...(details ? { errors: details } : {}),
+    ...(!isProduction && statusCode >= 500 ? { stack: err.stack } : {}),
+  };
+
+  res.status(statusCode).json(payload);
+};
